@@ -799,7 +799,7 @@
 
   function autosave() {
     const data = { __lejant__: { ids: LEJ.map((l) => l.id), items: LEJ },
-                   __exocad__: state.exoNames };
+                   __exocad__: state.exoNames, __zaman__: new Date().toISOString() };
     for (const t of state.teeth) {
       data[t.path] = { n: t.labels.length, rle: C.rleEncode(t.labels), lines: t.lines, done: t.done, note: t.note };
     }
@@ -821,6 +821,7 @@
     const meta = data.__lejant__ || { ids: LEJ.map((l) => l.id), items: [] };
     if (C.mergeLegend(LEJ, meta.items || meta.ozel)) syncColors();
     const remap = C.remapTable(meta.ids, LEJ); // lejant sırası değiştiyse kimlikle eşle
+    state.localTime = data.__zaman__ ? new Date(data.__zaman__) : null;
     let n = 0;
     for (const t of state.teeth) {
       const d = data[t.path];
@@ -883,6 +884,42 @@
       $("save").disabled = false;
     }
   }
+  /** Girişte: sunucudaki en son kayıt bu tarayıcıdakinden yeniyse (ya da burada iş yoksa) ondan devam et. */
+  async function resumeFromServer() {
+    const gh = (path) => fetch(`https://api.github.com/repos/${remote.repo}/${path}`, {
+      headers: { Authorization: `Bearer ${remote.token}`, Accept: "application/vnd.github+json",
+                 "X-GitHub-Api-Version": "2022-11-28" },
+    });
+    try {
+      setStatus("Sunucudaki son kayıt kontrol ediliyor…");
+      const tr = await gh(`git/trees/${remote.branch || "main"}?recursive=1`);
+      if (!tr.ok) throw new Error(`sunucu ${tr.status}`);
+      const latest = C.latestRemote((await tr.json()).tree);
+      const localHasWork = state.teeth.some((t) => t.labels.some((v) => v) || t.lines.length || t.done);
+      const choice = C.chooseResume(localHasWork, state.localTime, latest && latest.zaman);
+      const when = (d) => d.toLocaleString("tr-TR", { dateStyle: "medium", timeStyle: "short" });
+      if (choice === "local") {
+        setStatus(latest ? `Bu tarayıcıdaki daha yeni çalışmayla devam ediliyor (sunucudaki son kayıt: ${when(latest.zaman)}).`
+                         : `"${$("library").value}" kütüphanesi hazır: ${state.teeth.length} diş.`);
+        return;
+      }
+      const bl = await gh(`git/blobs/${latest.sha}`);
+      if (!bl.ok) throw new Error(`sunucu ${bl.status}`);
+      const saved = JSON.parse(await C.gunzipBase64((await bl.json()).content));
+      if (C.mergeLegend(LEJ, saved.lejant)) syncColors();
+      Object.assign(state.exoNames, saved.exocad_etiketleri || {});
+      C.applySaved(saved, state.teeth, LEJ);
+      state.history = [];
+      selectTooth(Math.max(state.cur, 0));
+      lastSentJson = JSON.stringify({ ...currentSave().data, tarih: undefined });
+      state.dirtySinceDownload = false;
+      autosave();
+      setStatus(`Son kaydınızdan devam ediliyor (${when(latest.zaman)}).`);
+    } catch (e) {
+      setStatus(`Sunucudaki kayıt okunamadı (${e.message}); bu tarayıcıdaki çalışmayla devam ediliyor.`);
+    }
+  }
+
   // kaydedilmemiş değişiklik varsa 5 dakikada bir kendiliğinden gönder
   setInterval(() => { if (remote && state.dirtySinceDownload) sendToServer(true); }, 5 * 60 * 1000);
 
@@ -945,7 +982,7 @@
     paint(p) { state.stroke = new Map(); paintAt(new THREE.Vector3(...p));
                state.history.push({ type: "paint", tooth: state.cur, changes: state.stroke }); state.stroke = null; changed(); },
     serialize: () => C.serialize(state.teeth, LEJ, { exocadEtiketleri: state.exoNames }),
-    sendToServer, hasRemote: () => !!remote,
+    sendToServer, resumeFromServer, hasRemote: () => !!remote,
     importExo, renderExo, importLayer, renderLayers,
   };
 
@@ -1059,6 +1096,7 @@
         $("gate-pw").value = ""; // şifre sayfada kalmasın
         gate.hidden = true;
         await loadBundledLibrary();
+        if (remote) await resumeFromServer();
       } catch (e) {
         $("gate-msg").textContent = e.message === "Şifre yanlış" ? "Şifre yanlış, tekrar deneyin." : "Açılamadı: " + e.message;
         btn.disabled = false;

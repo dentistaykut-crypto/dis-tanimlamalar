@@ -139,6 +139,41 @@
     return btoa(bin);
   }
 
+  /** gzip+base64 metin → çözülmüş metin (sunucudaki kaydı okumak için). */
+  async function gunzipBase64(b64) {
+    const bin = Uint8Array.from(atob(b64.replace(/\s+/g, "")), (c) => c.charCodeAt(0));
+    const stream = new Blob([bin]).stream().pipeThrough(new DecompressionStream("gzip"));
+    return new Response(stream).text();
+  }
+
+  /**
+   * Depo ağacındaki yollardan en yeni kaydı seçer: kayitlar/<klasör>/<ISO zaman>.json.gz.
+   * Dosya adındaki zaman sıralanabilir biçimde (2026-12-18T10-20-30-456Z) → ada göre en büyük = en yeni.
+   * Dönüş: {path, sha, zaman (Date)} ya da null.
+   */
+  function latestRemote(entries) {
+    let best = null;
+    for (const e of entries || []) {
+      const m = /^kayitlar\/[^/]+\/(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z)\.json\.gz$/.exec(e.path);
+      if (!m) continue;
+      if (!best || m[1] > best.stamp) best = { path: e.path, sha: e.sha, stamp: m[1] };
+    }
+    if (!best) return null;
+    const iso = best.stamp.replace(/T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z$/, "T$1:$2:$3.$4Z");
+    return { path: best.path, sha: best.sha, zaman: new Date(iso) };
+  }
+
+  /**
+   * Girişte nereden devam edilecek: "server" | "local".
+   * Tarayıcıda iş yoksa sunucu; ikisi de varsa daha yeni olan (tarayıcı zamanı bilinmiyorsa sunucu).
+   */
+  function chooseResume(localHasWork, localTime, serverTime) {
+    if (!serverTime) return "local";
+    if (!localHasWork) return "server";
+    if (!localTime) return "server";
+    return serverTime > localTime ? "server" : "local";
+  }
+
   /** Sunucudaki kayıt dosyasının yolu: kayitlar/<işaretleyen ya da "hekim">/<zaman>.json.gz (her kayıt yeni dosya). */
   function remotePath(who, date) {
     const tr = { ç: "c", ğ: "g", ı: "i", ö: "o", ş: "s", ü: "u", Ç: "c", Ğ: "g", İ: "i", Ö: "o", Ş: "s", Ü: "u" };
@@ -431,6 +466,6 @@
     return out;
   }
 
-  return { decryptBytes, parseContainer, gzipBase64, remotePath, decryptLibrary, unpackU32, unpackTooth, bitsPresent, bitColor, hex8, parseSTL, parseOBJ, weld, parseToothId, toothType, toothTitle, labelsFor, verticesWithin, serialize, applySaved,
+  return { gunzipBase64, latestRemote, chooseResume, decryptBytes, parseContainer, gzipBase64, remotePath, decryptLibrary, unpackU32, unpackTooth, bitsPresent, bitColor, hex8, parseSTL, parseOBJ, weld, parseToothId, toothType, toothTitle, labelsFor, verticesWithin, serialize, applySaved,
            rleEncode, rleDecode, makeLabelId, validateLabel, mergeLegend, remapTable, FORMAT };
 });
