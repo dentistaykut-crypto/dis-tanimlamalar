@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Diş kütüphanesi işaretleme</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.35 "Segoe UI", system-ui, sans-serif; color: #222; background: #fafaf8;
+         display: grid; grid-template: "top top top" auto "left main right" 1fr "bot bot bot" auto / 270px 1fr 300px;
+         height: 100vh; }
+  header { grid-area: top; display: flex; gap: 12px; align-items: center; padding: 8px 12px;
+           border-bottom: 1px solid #ddd; background: #fff; flex-wrap: wrap; }
+  header h1 { font-size: 16px; margin: 0 8px 0 0; }
+  header label { display: flex; gap: 6px; align-items: center; }
+  header input[type=text] { width: 150px; padding: 4px 6px; }
+  .filebtn { position: relative; overflow: hidden; display: inline-block; padding: 5px 10px; border: 1px solid #bbb;
+             border-radius: 5px; background: #f3f3f3; cursor: pointer; }
+  .filebtn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  button { padding: 5px 10px; border: 1px solid #bbb; border-radius: 5px; background: #f3f3f3; cursor: pointer; font: inherit; }
+  button:hover, .filebtn:hover { background: #e8e8e8; }
+  button.primary { background: #2563eb; color: #fff; border-color: #2563eb; }
+  aside { overflow: auto; padding: 10px; background: #fff; }
+  #left { grid-area: left; border-right: 1px solid #ddd; }
+  #right { grid-area: right; border-left: 1px solid #ddd; }
+  main { grid-area: main; position: relative; min-height: 0; }
+  #view { width: 100%; height: 100%; display: block; }
+  #views { position: absolute; top: 8px; left: 8px; display: flex; gap: 4px; flex-wrap: wrap; }
+  #views button { padding: 3px 7px; font-size: 12px; background: rgba(255,255,255,.9); }
+  #views { top: 44px; }
+  #tooth-views { position: absolute; top: 8px; left: 8px; display: flex; gap: 4px; flex-wrap: wrap; }
+  #tooth-views[hidden] { display: none; }
+  #tooth-views button { padding: 4px 10px; background: rgba(255,255,255,.95); font-weight: 600; }
+  #tooth-head { position: absolute; top: 8px; right: 10px; text-align: right; pointer-events: none; }
+  #tooth-title { font-size: 18px; font-weight: 600; }
+  #tooth-path { font-size: 11px; color: #777; }
+  footer { grid-area: bot; display: flex; justify-content: space-between; padding: 6px 12px; border-top: 1px solid #ddd;
+           background: #fff; font-size: 13px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: #666; margin: 14px 0 6px; }
+  h2:first-child { margin-top: 0; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  #tooth-list li { padding: 6px 8px; border-radius: 5px; cursor: pointer; display: flex; flex-direction: column; }
+  #tooth-list li:hover { background: #f1f1ef; }
+  #tooth-list li.cur { background: #dbe7ff; }
+  #tooth-list li.done b { color: #15803d; }
+  #tooth-list small, #legend small, #lines small { color: #777; }
+  #legend li { padding: 6px 8px; border-radius: 5px; cursor: pointer; display: flex; align-items: center; gap: 8px; }
+  #legend li > span:nth-child(2) { flex: 1; min-width: 0; }
+  #legend li small { margin-left: auto; white-space: nowrap; font-size: 11px; }
+  #legend li:hover { background: #f1f1ef; }
+  #legend li.on { background: #dbe7ff; outline: 1px solid #2563eb; }
+  #legend li.warn { color: #b45309; cursor: default; }
+  #legend li button { padding: 0 5px; font-size: 12px; line-height: 1.3; opacity: .55; }
+  #legend li:hover button, #legend li.on button { opacity: 1; }
+  .addbtn { margin-top: 6px; width: 100%; }
+  #label-form { margin-top: 8px; padding: 8px; border: 1px solid #ccd; border-radius: 6px; background: #f7f8fc;
+                display: flex; flex-direction: column; gap: 6px; }
+  #label-form label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
+  #label-form .row label, #label-form .types label { flex-direction: row; align-items: center; gap: 4px; }
+  #label-form .types { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; }
+  #label-form input[type=text], #label-form textarea, #label-form select { font: inherit; padding: 3px 5px; }
+  #label-form textarea { height: 3.2em; }
+  #label-form[hidden] { display: none; } /* display:flex "hidden" özniteliğini ezmesin */
+  .sw { width: 16px; height: 16px; border-radius: 4px; border: 1px solid rgba(0,0,0,.3); flex: none; }
+  #exo { font-size: 12px; color: #555; margin-top: 6px; }
+  .exo-row { display: grid; grid-template-columns: auto auto auto auto 1fr auto; gap: 5px; align-items: center;
+             padding: 2px 0; }
+  .exo-row code { cursor: pointer; font-size: 11px; }
+  .exo-row code:hover { text-decoration: underline; }
+  .exo-row input[type=text] { min-width: 0; font: inherit; padding: 1px 4px; }
+  .exo-row button { padding: 1px 5px; font-size: 11px; }
+  #oto { font-size: 12px; color: #555; margin-top: 6px; }
+  .auto-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #333; }
+  #lines li { display: flex; align-items: center; gap: 6px; padding: 3px 0; }
+  #lines li button { margin-left: auto; padding: 1px 6px; font-size: 12px; }
+  .tools { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .tools button.on { background: #2563eb; color: #fff; border-color: #2563eb; }
+  #hint { font-size: 12px; color: #444; min-height: 1.2em; margin-top: 6px; background: #f6f6f3;
+          border-radius: 5px; padding: 0 8px; }
+  #hint p { margin: 6px 0; }
+  #hint:empty { display: none; }
+  .row { display: flex; gap: 6px; align-items: center; margin-top: 8px; }
+  textarea { width: 100%; height: 60px; font: inherit; }
+  .help { font-size: 12px; color: #555; }
+  #gate { position: fixed; inset: 0; background: rgba(240,240,236,.97); display: flex; align-items: center;
+          justify-content: center; z-index: 100; }
+  #gate[hidden] { display: none; }
+  #gate form { background: #fff; padding: 24px 28px; border-radius: 10px; box-shadow: 0 4px 24px rgba(0,0,0,.12);
+               display: flex; flex-direction: column; gap: 10px; width: 340px; }
+  #gate h2 { text-transform: none; font-size: 18px; color: #222; letter-spacing: 0; }
+  #gate input { font: inherit; padding: 8px 10px; }
+  #gate-msg { color: #b91c1c; min-height: 1.2em; margin: 0; }
+  .help kbd { border: 1px solid #ccc; border-bottom-width: 2px; border-radius: 3px; padding: 0 4px; background: #f7f7f7; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Diş kütüphanesi işaretleme</h1>
+  <span class="filebtn">Diş dosyaları aç<input id="open-files" type="file" accept=".stl,.obj" multiple></span>
+  <span class="filebtn">Klasör aç<input id="open-folder" type="file" webkitdirectory multiple></span>
+  <label>Kütüphane <input id="library" type="text" placeholder="ör. FusionB21"></label>
+  <label>İşaretleyen <input id="who" type="text" placeholder="ad"></label>
+  <span class="filebtn">Kayıt yükle<input id="load-saved" type="file" accept=".json"></span>
+  <button id="save" class="primary">Kaydet (dosya indir)</button>
+  <button id="download" hidden title="Yedek: kaydı bu bilgisayara dosya olarak indir">Bilgisayara indir</button>
+</header>
+
+<aside id="left">
+  <h2>Dişler <small id="progress"></small></h2>
+  <ul id="tooth-list"></ul>
+  <div class="row"><button id="prev">◀ önceki</button><button id="next">sonraki ▶</button></div>
+  <h2>Bu diş</h2>
+  <label><input id="tooth-done" type="checkbox"> Bu dişin işaretlemesi tamam</label>
+  <div class="row"></div>
+  <textarea id="tooth-note" placeholder="Not (isteğe bağlı)"></textarea>
+</aside>
+
+<main>
+  <canvas id="view"></canvas>
+  <div id="tooth-views" hidden>
+    <button data-tv="labial">Labial</button><button data-tv="okluzal">Oklüzal</button>
+    <button data-tv="mezyal">Mezyal</button><button data-tv="distal">Distal</button>
+    <button data-tv="lingual">Lingual</button>
+  </div>
+  <div id="views">
+    <button data-view="0,0,1">+Z</button><button data-view="0,0,-1">−Z</button>
+    <button data-view="1,0,0">+X</button><button data-view="-1,0,0">−X</button>
+    <button data-view="0,1,0">+Y</button><button data-view="0,-1,0">−Y</button>
+  </div>
+  <div id="tooth-head"><div id="tooth-title"></div><div id="tooth-path"></div></div>
+</main>
+
+<aside id="right">
+  <h2>Araç</h2>
+  <div class="tools">
+    <button data-tool="gezin">Gezin</button>
+    <button data-tool="silgi">Silgi</button>
+    <button data-tool="firca">Fırça</button>
+    <button data-tool="cizgi">Çizgi</button>
+  </div>
+  <div class="row" style="white-space:nowrap">Fırça
+    <input id="radius" type="range" min="0.2" max="3" step="0.1" value="0.6" style="flex:1;min-width:0">
+    <span id="radius-val">0.6 mm</span></div>
+  <div class="row"><button id="undo">Geri al (Ctrl+Z)</button></div>
+  <h2>Yapılar (renk = yapı)</h2>
+  <ul id="legend"></ul>
+  <button id="add-label" class="addbtn">+ Yeni yapı ekle</button>
+  <form id="label-form" hidden>
+    <b id="label-form-title">Yeni yapı</b>
+    <label>Ad <input id="nl-ad" type="text" maxlength="60" required placeholder="ör. Singulum"></label>
+    <div class="row">
+      <label>Renk <input id="nl-renk" type="color"></label>
+      <label>Araç <select id="nl-arac"><option value="firca">fırça (alan)</option><option value="cizgi">çizgi (hat)</option></select></label>
+    </div>
+    <div class="types">Hangi dişlerde:
+      <label><input id="nl-kesici" type="checkbox"> kesici</label>
+      <label><input id="nl-kanin" type="checkbox"> kanin</label>
+      <label><input id="nl-premolar" type="checkbox"> premolar</label>
+      <label><input id="nl-molar" type="checkbox"> molar</label>
+    </div>
+    <label>Ne işaretlenecek <textarea id="nl-ipucu" rows="2" placeholder="isteğe bağlı"></textarea></label>
+    <label>Neden gerekli <textarea id="nl-neden" rows="2" placeholder="isteğe bağlı"></textarea></label>
+    <div class="row"><button type="submit" id="nl-submit" class="primary">Ekle</button><button type="button" id="nl-cancel">Vazgeç</button></div>
+  </form>
+  <div id="hint"></div>
+  <h2>exocad etiketleri</h2>
+  <div class="help">exocad'in bu dişe verdiği bölgeler. Kutu = dişte göster; koda tıkla = yalnız onu göster.
+    "Anlamı" bir kez yazılır, bütün dişlerde geçerlidir. <b>→ aktar</b>: seçili fırça yapısına boyar.</div>
+  <div class="row"><button id="exo-all">Hepsini göster</button><button id="exo-none">Hepsini gizle</button></div>
+  <div id="exo"></div>
+  <h2>Otomatik etiketler (Claude)</h2>
+  <div class="help">Benim geometrik tanımlarımla bulduğum bölgeler — exocad ve hekim işaretleriyle karşılaştırmak için.
+    Doğrulanmış değildir. Kullanımı exocad etiketleriyle aynı.</div>
+  <div class="row"><button id="oto-all">Hepsini göster</button><button id="oto-none">Hepsini gizle</button></div>
+  <div id="oto"></div>
+  <h2>Bu dişin çizgileri</h2>
+  <ul id="lines"></ul>
+  <h2>Kısayollar</h2>
+  <div class="help">
+    Tık: boya / nokta koy<br>
+    <b>Döndür:</b> <kbd>boşluk</kbd> basılı + sürükle (ya da sağ tuşla sürükle)<br>
+    <b>Yakınlaştır:</b> iki parmakla kaydır / tekerlek · <b>Kaydır:</b> <kbd>Shift</kbd>+sağ sürükle<br>
+    <kbd>Enter</kbd> / çift tık: çizgiyi bitir · <kbd>Backspace</kbd> (Mac: <kbd>delete</kbd>): son noktayı sil<br>
+    <kbd>[</kbd> <kbd>]</kbd>: fırça boyutu · <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>Z</kbd>: geri al
+  </div>
+</aside>
+
+<footer><span id="status"></span><span id="autosave"></span></footer>
+
+<div id="gate" hidden>
+  <form id="gate-form">
+    <h2>Diş kütüphanesi işaretleme</h2>
+    <p>Devam etmek için size verilen şifreyi girin.</p>
+    <input id="gate-pw" type="password" autocomplete="current-password" placeholder="şifre" required>
+    <button id="gate-btn" type="submit" class="primary">Aç</button>
+    <p id="gate-msg"></p>
+    <p class="help">Şifre ve diş dosyaları bilgisayarınızda kalır; hiçbir yere gönderilmez.</p>
+  </form>
+</div>
+
+<script src="vendor/three.min.js"></script>
+<script src="vendor/OrbitControls.js"></script>
+<script src="lejant.js"></script>
+<!-- isteğe bağlı: "python -m symcheck isaretleme-hazirla <klasör>" ile üretilen kütüphane paketi.
+     Yoksa sorun değil; dişler elle açılır. -->
+<script src="kutuphane_sifreli.js"></script>
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
