@@ -98,7 +98,7 @@
   <span class="filebtn">Diş dosyaları aç<input id="open-files" type="file" accept=".stl,.obj" multiple></span>
   <span class="filebtn">Klasör aç<input id="open-folder" type="file" webkitdirectory multiple></span>
   <label>Kütüphane <input id="library" type="text" placeholder="ör. FusionB21"></label>
-  <label>İşaretleyen <input id="who" type="text" placeholder="ad"></label>
+  <input id="who" type="hidden" value=""><!-- tek hekim: ad alanı gerekmiyor (2026-12-18) -->
   <span class="filebtn">Kayıt yükle<input id="load-saved" type="file" accept=".json"></span>
   <button id="save" class="primary">Kaydet (dosya indir)</button>
   <button id="download" hidden title="Yedek: kaydı bu bilgisayara dosya olarak indir">Bilgisayara indir</button>

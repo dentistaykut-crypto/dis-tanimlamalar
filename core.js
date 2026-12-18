@@ -139,11 +139,11 @@
     return btoa(bin);
   }
 
-  /** Sunucudaki kayıt dosyasının yolu: kayitlar/<işaretleyen>/<zaman>.json.gz (her kayıt yeni dosya). */
+  /** Sunucudaki kayıt dosyasının yolu: kayitlar/<işaretleyen ya da "hekim">/<zaman>.json.gz (her kayıt yeni dosya). */
   function remotePath(who, date) {
     const tr = { ç: "c", ğ: "g", ı: "i", ö: "o", ş: "s", ü: "u", Ç: "c", Ğ: "g", İ: "i", Ö: "o", Ş: "s", Ü: "u" };
     const slug = (who || "").replace(/[çğıöşüÇĞİÖŞÜ]/g, (c) => tr[c]).toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "isimsiz";
+      .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "hekim";
     const ts = date.toISOString().replace(/[:.]/g, "-");
     return `kayitlar/${slug}/${ts}.json.gz`;
   }
