@@ -987,8 +987,48 @@
   setTool("gezin");
   renderLegend();
   setStatus("Başlamak için diş STL dosyalarını ya da klasörünü açın (sürükle-bırak da olur).");
-  if (window.KUTUPHANE_SIFRELI && !window.KUTUPHANE) askPassword();
-  else loadBundledLibrary();
+  let libraryDownload = null; // web sürümü: şifreli ikili kütüphanenin indirilmesi (şifre beklenirken başlar)
+  if (window.KUTUPHANE_SIFRELI_META && !window.KUTUPHANE) {
+    libraryDownload = downloadLibrary(window.KUTUPHANE_SIFRELI_META);
+    libraryDownload.catch(() => {}); // hata şifre girilince gösterilir
+    askPassword();
+  } else loadBundledLibrary();
+
+  /** Şifreli kütüphaneyi indirir: önce CDN (hızlı), olmazsa aynı sunucu; ilerlemeyi şifre ekranında gösterir. */
+  async function downloadLibrary(meta) {
+    const show = (t) => ($("gate-progress").textContent = t);
+    const mb = (n) => (n / 1e6).toFixed(1);
+    const urls = [meta.cdn, meta.dosya].filter(Boolean);
+    let lastErr = null;
+    for (const url of urls) {
+      try {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const total = meta.boyut || +res.headers.get("content-length") || 0;
+        const reader = res.body.getReader();
+        const parts = [];
+        let got = 0;
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          parts.push(value);
+          got += value.length;
+          show(`Kütüphane indiriliyor: ${mb(got)} / ${mb(total)} MB`);
+        }
+        const out = new Uint8Array(got);
+        let o = 0;
+        for (const p of parts) { out.set(p, o); o += p.length; }
+        if (meta.boyut && got !== meta.boyut) throw new Error("eksik indirildi");
+        show("Kütüphane indirildi ✓");
+        return out;
+      } catch (e) {
+        lastErr = e;
+        show("Yedek sunucu deneniyor…");
+      }
+    }
+    show("Kütüphane indirilemedi: " + (lastErr ? lastErr.message : "?") + " — sayfayı yenileyin");
+    throw lastErr || new Error("indirilemedi");
+  }
 
   /** Web sürümü: şifreli kütüphane paketi varsa şifre sorar, tarayıcıda çözer, yükler. */
   function askPassword() {
@@ -1001,7 +1041,15 @@
       btn.disabled = true;
       $("gate-msg").textContent = "Açılıyor…";
       try {
-        window.KUTUPHANE = await C.decryptLibrary(window.KUTUPHANE_SIFRELI, $("gate-pw").value);
+        if (libraryDownload) {
+          $("gate-msg").textContent = "Kütüphane inmesi bekleniyor…";
+          const cipher = await libraryDownload;
+          $("gate-msg").textContent = "Açılıyor…";
+          const plain = await C.decryptBytes(window.KUTUPHANE_SIFRELI_META, $("gate-pw").value, cipher);
+          window.KUTUPHANE = C.parseContainer(plain);
+        } else {
+          window.KUTUPHANE = await C.decryptLibrary(window.KUTUPHANE_SIFRELI, $("gate-pw").value);
+        }
         if (window.KAYIT_SIFRELI) {
           remote = await C.decryptLibrary(window.KAYIT_SIFRELI, $("gate-pw").value);
           $("save").textContent = "Kaydet (sunucuya gönder)";

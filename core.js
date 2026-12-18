@@ -69,7 +69,7 @@
    * vertexLabels}. Biçim: uint32 nV, uint32 nT, float32[3nV], uint32[3nT], uint32[nV].
    */
   async function unpackTooth(b64) {
-    const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const bin = typeof b64 === "string" ? Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)) : b64;
     const stream = new Blob([bin]).stream().pipeThrough(new DecompressionStream("gzip"));
     const buf = await new Response(stream).arrayBuffer();
     const dv = new DataView(buf);
@@ -100,6 +100,36 @@
     return JSON.parse(new TextDecoder().decode(plain));
   }
 
+  /** Şifreli ikili kütüphane (symcheck isaretleme-web, sürüm 2) → çözülmüş baytlar. */
+  async function decryptBytes(meta, password, cipher) {
+    const b = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+    const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]);
+    const key = await crypto.subtle.deriveKey(
+      { name: "PBKDF2", salt: b(meta.tuz), iterations: meta.tur, hash: "SHA-256" },
+      base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+    try {
+      return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b(meta.iv) }, key, cipher));
+    } catch (e) {
+      throw new Error("Şifre yanlış");
+    }
+  }
+
+  /** İkili kap (uint32 başlık boyu + başlık JSON + baytlar) → KUTUPHANE nesnesi (veri/oto bayt dizisi). */
+  function parseContainer(bytes) {
+    const n = new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0, true);
+    const header = JSON.parse(new TextDecoder().decode(bytes.subarray(4, 4 + n)));
+    let o = 4 + n;
+    for (const d of header.disler) {
+      d.veri = bytes.subarray(o, o + d.veri_n);
+      o += d.veri_n;
+      d.oto = d.oto_n ? bytes.subarray(o, o + d.oto_n) : null;
+      o += d.oto_n;
+      delete d.veri_n;
+      delete d.oto_n;
+    }
+    return header;
+  }
+
   /** Metni gzip'leyip base64'e çevirir (sunucuya kayıt için; GitHub içerik API'si base64 ister). */
   async function gzipBase64(text) {
     const stream = new Blob([new TextEncoder().encode(text)]).stream().pipeThrough(new CompressionStream("gzip"));
@@ -120,7 +150,7 @@
 
   /** Paketteki gzip+base64 uint32 dizisi (ör. otomatik etiketler) → Uint32Array. */
   async function unpackU32(b64) {
-    const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const bin = typeof b64 === "string" ? Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)) : b64;
     const stream = new Blob([bin]).stream().pipeThrough(new DecompressionStream("gzip"));
     return new Uint32Array(await new Response(stream).arrayBuffer());
   }
@@ -401,6 +431,6 @@
     return out;
   }
 
-  return { gzipBase64, remotePath, decryptLibrary, unpackU32, unpackTooth, bitsPresent, bitColor, hex8, parseSTL, parseOBJ, weld, parseToothId, toothType, toothTitle, labelsFor, verticesWithin, serialize, applySaved,
+  return { decryptBytes, parseContainer, gzipBase64, remotePath, decryptLibrary, unpackU32, unpackTooth, bitsPresent, bitColor, hex8, parseSTL, parseOBJ, weld, parseToothId, toothType, toothTitle, labelsFor, verticesWithin, serialize, applySaved,
            rleEncode, rleDecode, makeLabelId, validateLabel, mergeLegend, remapTable, FORMAT };
 });
