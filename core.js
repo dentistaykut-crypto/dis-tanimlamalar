@@ -81,37 +81,50 @@
     return { positions, index, vertexLabels };
   }
 
+  const b64bytes = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+
   /**
-   * Şifreli kütüphane paketi (symcheck isaretleme-web) → KUTUPHANE nesnesi.
-   * AES-256-GCM, anahtar PBKDF2-SHA256(şifre, tuz, tur). Şifre yanlışsa hata fırlatır.
+   * Şifre + tuz + tur → AES-256-GCM anahtarı (PBKDF2-SHA256). Dışa aktarılamaz: tarayıcıda saklanabilir
+   * (IndexedDB) ama sayfa onu okuyup dışarı çıkaramaz → "bu tarayıcıda hatırla" şifreyi saklamadan çalışır.
    */
-  async function decryptLibrary(enc, password) {
-    const b = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  async function deriveKey(password, tuz, tur) {
     const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]);
-    const key = await crypto.subtle.deriveKey(
-      { name: "PBKDF2", salt: b(enc.tuz), iterations: enc.tur, hash: "SHA-256" },
+    return crypto.subtle.deriveKey(
+      { name: "PBKDF2", salt: b64bytes(tuz), iterations: tur, hash: "SHA-256" },
       base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+  }
+
+  /** Şifreli JSON paketi ({tuz, tur, iv, veri}) anahtarla → nesne. Anahtar yanlışsa "Şifre yanlış". */
+  async function decryptLibraryWithKey(enc, key) {
     let plain;
     try {
-      plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b(enc.iv) }, key, b(enc.veri));
+      plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64bytes(enc.iv) }, key, b64bytes(enc.veri));
     } catch (e) {
       throw new Error("Şifre yanlış");
     }
     return JSON.parse(new TextDecoder().decode(plain));
   }
 
-  /** Şifreli ikili kütüphane (symcheck isaretleme-web, sürüm 2) → çözülmüş baytlar. */
-  async function decryptBytes(meta, password, cipher) {
-    const b = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
-    const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]);
-    const key = await crypto.subtle.deriveKey(
-      { name: "PBKDF2", salt: b(meta.tuz), iterations: meta.tur, hash: "SHA-256" },
-      base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+  /**
+   * Şifreli kütüphane paketi (symcheck isaretleme-web) → KUTUPHANE nesnesi.
+   * AES-256-GCM, anahtar PBKDF2-SHA256(şifre, tuz, tur). Şifre yanlışsa hata fırlatır.
+   */
+  async function decryptLibrary(enc, password) {
+    return decryptLibraryWithKey(enc, await deriveKey(password, enc.tuz, enc.tur));
+  }
+
+  /** Şifreli ikili kütüphane anahtarla → çözülmüş baytlar. */
+  async function decryptBytesWithKey(meta, key, cipher) {
     try {
-      return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b(meta.iv) }, key, cipher));
+      return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64bytes(meta.iv) }, key, cipher));
     } catch (e) {
       throw new Error("Şifre yanlış");
     }
+  }
+
+  /** Şifreli ikili kütüphane (symcheck isaretleme-web, sürüm 2) → çözülmüş baytlar. */
+  async function decryptBytes(meta, password, cipher) {
+    return decryptBytesWithKey(meta, await deriveKey(password, meta.tuz, meta.tur), cipher);
   }
 
   /** İkili kap (uint32 başlık boyu + başlık JSON + baytlar) → KUTUPHANE nesnesi (veri/oto bayt dizisi). */
@@ -466,6 +479,6 @@
     return out;
   }
 
-  return { gunzipBase64, latestRemote, chooseResume, decryptBytes, parseContainer, gzipBase64, remotePath, decryptLibrary, unpackU32, unpackTooth, bitsPresent, bitColor, hex8, parseSTL, parseOBJ, weld, parseToothId, toothType, toothTitle, labelsFor, verticesWithin, serialize, applySaved,
+  return { deriveKey, decryptLibraryWithKey, decryptBytesWithKey, gunzipBase64, latestRemote, chooseResume, decryptBytes, parseContainer, gzipBase64, remotePath, decryptLibrary, unpackU32, unpackTooth, bitsPresent, bitColor, hex8, parseSTL, parseOBJ, weld, parseToothId, toothType, toothTitle, labelsFor, verticesWithin, serialize, applySaved,
            rleEncode, rleDecode, makeLabelId, validateLabel, mergeLegend, remapTable, FORMAT };
 });

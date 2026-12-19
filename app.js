@@ -35,7 +35,12 @@
   // ---------------------------------------------------------------- sahne
   const canvas = $("view");
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-  renderer.setPixelRatio(window.devicePixelRatio);
+  // Telefonlarda yoğunluk 3 olabilir; büyük çizim yüzeyi bellek taşırıp sekmeyi çökertir → sınırla.
+  const MAX_DPR = 2, MAX_BUFFER = 4096;
+  canvas.addEventListener("webglcontextlost", (e) => {
+    e.preventDefault();
+    setStatus("3B görünüm kayboldu (cihaz belleği yetmedi). İşaretlemeler tarayıcıda kayıtlı; sayfayı yenileyin.");
+  });
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0xf3f3f1);
   const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 5000);
@@ -68,11 +73,13 @@
 
   function resize() {
     const w = canvas.clientWidth, h = canvas.clientHeight;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_DPR, MAX_BUFFER / Math.max(w, h, 1)));
     renderer.setSize(w, h, false);
     camera.aspect = w / Math.max(h, 1);
     camera.updateProjectionMatrix();
   }
   window.addEventListener("resize", resize);
+  if (window.ResizeObserver) new ResizeObserver(resize).observe(canvas); // düzen değişince (mobil adres çubuğu vb.)
   (function loop() {
     requestAnimationFrame(loop);
     controls.update();
@@ -83,9 +90,12 @@
   function setMouseButtons() {
     if (state.tool === "gezin" || spaceDown) {
       controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+      controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
     } else {
       // sol tık işaretlemeye ayrılır; sağ sürükle döndürür (Shift+sağ: kaydır)
       controls.mouseButtons = { LEFT: -1, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
+      // dokunmatik: tek parmak işaretler (döndürmesin), iki parmak yakınlaştır/kaydır
+      controls.touches = { ONE: -1, TWO: THREE.TOUCH.DOLLY_PAN };
     }
   }
 
@@ -1028,7 +1038,8 @@
   if (window.KUTUPHANE_SIFRELI_META && !window.KUTUPHANE) {
     libraryDownload = downloadLibrary(window.KUTUPHANE_SIFRELI_META);
     libraryDownload.catch(() => {}); // hata şifre girilince gösterilir
-    askPassword();
+    // aşağıda tanımlanan const'lar (keyStore…) hazır olsun diye betik bitince çalışır
+    Promise.resolve().then(askPassword);
   } else loadBundledLibrary();
 
   /** Şifreli kütüphaneyi indirir: önce CDN (hızlı), olmazsa aynı sunucu; ilerlemeyi şifre ekranında gösterir. */
@@ -1067,41 +1078,120 @@
     throw lastErr || new Error("indirilemedi");
   }
 
-  /** Web sürümü: şifreli kütüphane paketi varsa şifre sorar, tarayıcıda çözer, yükler. */
-  function askPassword() {
+  // ---------------------------------------------------------------- "bu tarayıcıda hatırla"
+  // Şifre saklanmaz: şifreden türetilen, dışa aktarılamaz WebCrypto anahtarları IndexedDB'de durur.
+  // Kimlik = bu yayının iv'si → site yeni paketle yayınlanırsa eski anahtar kullanılmaz, şifre yeniden sorulur.
+  const keyStore = (() => {
+    const open = () => new Promise((res, rej) => {
+      const r = indexedDB.open("isaretleme", 1);
+      r.onupgradeneeded = () => r.result.createObjectStore("anahtar");
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    });
+    const run = async (mode, fn) => {
+      const db = await open();
+      return new Promise((res, rej) => {
+        const tx = db.transaction("anahtar", mode);
+        const req = fn(tx.objectStore("anahtar"));
+        tx.oncomplete = () => { db.close(); res(req && req.result); };
+        tx.onerror = tx.onabort = () => { db.close(); rej(tx.error); };
+      });
+    };
+    return {
+      get: () => run("readonly", (st) => st.get("v1")),
+      set: (v) => run("readwrite", (st) => st.put(v, "v1")),
+      clear: () => run("readwrite", (st) => st.delete("v1")),
+    };
+  })();
+  const libEnc = () => window.KUTUPHANE_SIFRELI_META || window.KUTUPHANE_SIFRELI;
+  const buildId = () => libEnc().iv;
+
+  async function deriveKeys(password) {
+    const enc = libEnc();
+    const keys = { kimlik: buildId(), lib: await C.deriveKey(password, enc.tuz, enc.tur), kayit: null };
+    if (window.KAYIT_SIFRELI) keys.kayit = await C.deriveKey(password, window.KAYIT_SIFRELI.tuz, window.KAYIT_SIFRELI.tur);
+    return keys;
+  }
+
+  /** Anahtarlarla kütüphaneyi (ve kayıt erişimini) açar, dişleri yükler. Anahtar yanlışsa "Şifre yanlış". */
+  async function unlockWith(keys, afterDecrypt) {
+    if (libraryDownload) {
+      $("gate-msg").textContent = "Kütüphane inmesi bekleniyor…";
+      const cipher = await libraryDownload;
+      $("gate-msg").textContent = "Açılıyor…";
+      window.KUTUPHANE = C.parseContainer(await C.decryptBytesWithKey(window.KUTUPHANE_SIFRELI_META, keys.lib, cipher));
+    } else {
+      window.KUTUPHANE = await C.decryptLibraryWithKey(window.KUTUPHANE_SIFRELI, keys.lib);
+    }
+    if (window.KAYIT_SIFRELI) {
+      remote = await C.decryptLibraryWithKey(window.KAYIT_SIFRELI, keys.kayit);
+      $("save").textContent = "Kaydet (sunucuya gönder)";
+      $("download").hidden = false;
+    }
+    if (afterDecrypt) await afterDecrypt(); // ör. anahtarı sakla — yükleme/sunucu beklenmeden
+    $("gate-msg").textContent = "";
+    $("gate").hidden = true;
+    $("forget").hidden = false;
+    await loadBundledLibrary();
+    if (remote) await resumeFromServer();
+  }
+
+  $("forget").addEventListener("click", async () => {
+    if (!confirm("Bu tarayıcı şifreyi unutsun mu? Bir dahaki açılışta şifre yeniden sorulur.\n(İşaretlemeleriniz silinmez.)")) return;
+    try { await keyStore.clear(); } catch (e) { /* depo yoksa unutulacak bir şey de yok */ }
+    setStatus("Bu tarayıcı şifreyi unuttu; bir dahaki açılışta şifre sorulacak.");
+  });
+
+  /** Web sürümü: kayıtlı anahtar varsa onunla açar; yoksa şifre sorar, tarayıcıda çözer, yükler. */
+  async function askPassword() {
     const gate = $("gate");
+    const form = $("gate-form");
+    const showForm = (on) => {
+      for (const el of form.querySelectorAll("#gate-pw, #gate-btn, #gate-remember-row")) el.hidden = !on;
+      if (on) $("gate-pw").focus();
+    };
     gate.hidden = false;
-    $("gate-pw").focus();
-    $("gate-form").addEventListener("submit", async (ev) => {
+    form.addEventListener("submit", async (ev) => {
       ev.preventDefault();
       const btn = $("gate-btn");
       btn.disabled = true;
       $("gate-msg").textContent = "Açılıyor…";
       try {
-        if (libraryDownload) {
-          $("gate-msg").textContent = "Kütüphane inmesi bekleniyor…";
-          const cipher = await libraryDownload;
-          $("gate-msg").textContent = "Açılıyor…";
-          const plain = await C.decryptBytes(window.KUTUPHANE_SIFRELI_META, $("gate-pw").value, cipher);
-          window.KUTUPHANE = C.parseContainer(plain);
-        } else {
-          window.KUTUPHANE = await C.decryptLibrary(window.KUTUPHANE_SIFRELI, $("gate-pw").value);
-        }
-        if (window.KAYIT_SIFRELI) {
-          remote = await C.decryptLibrary(window.KAYIT_SIFRELI, $("gate-pw").value);
-          $("save").textContent = "Kaydet (sunucuya gönder)";
-          $("download").hidden = false;
-        }
-        $("gate-msg").textContent = "";
+        const keys = await deriveKeys($("gate-pw").value);
         $("gate-pw").value = ""; // şifre sayfada kalmasın
-        gate.hidden = true;
-        await loadBundledLibrary();
-        if (remote) await resumeFromServer();
+        const remember = $("gate-remember").checked;
+        await unlockWith(keys, async () => {
+          try {
+            if (remember) await keyStore.set(keys);
+            else await keyStore.clear();
+          } catch (e) { console.warn("anahtar saklanamadı", e); }
+        });
       } catch (e) {
         $("gate-msg").textContent = e.message === "Şifre yanlış" ? "Şifre yanlış, tekrar deneyin." : "Açılamadı: " + e.message;
         btn.disabled = false;
         $("gate-pw").select();
       }
     });
+
+    let saved = null;
+    try { saved = await keyStore.get(); } catch (e) { /* IndexedDB yok/kapalı → şifre sorulur */ }
+    if (saved && saved.kimlik === buildId() && saved.lib) {
+      showForm(false);
+      $("gate-msg").textContent = "Bu tarayıcıda kayıtlı anahtarla açılıyor…";
+      try {
+        await unlockWith(saved);
+        return;
+      } catch (e) {
+        if (e.message === "Şifre yanlış") {
+          try { await keyStore.clear(); } catch (e2) {}
+          $("gate-msg").textContent = "Kayıtlı anahtar artık geçerli değil; şifreyi girin.";
+        } else {
+          $("gate-msg").textContent = "Açılamadı: " + e.message;
+        }
+      }
+    } else if (saved) {
+      try { await keyStore.clear(); } catch (e) {} // eski yayına ait anahtar
+    }
+    showForm(true);
   }
 })();
